@@ -3,53 +3,71 @@
     <head th:replace="~{fragments/components :: head(title='Book a meeting')}"></head>
     <body>
         <div class="container">
-    	    <h2 class="menubar"> <a class="back" th:href="@{/}">&nbsp;</a> Book a timeslot </h2>
-    	    <div class="loader"></div>
-    	    <p class="center">loading ...</p>
-	    </div>
+            <h2 class="menubar"> <a class="back" th:href="@{/}">&nbsp;</a> Book a timeslot </h2>
+            <div class="layout">
+                <calendar-date class="card">
+                    <span slot="previous">&lsaquo;</span>
+                    <span slot="next">&rsaquo;</span>
+                    <calendar-month></calendar-month>
+                </calendar-date>
+                <p class="hint">&lt;- Pick a date to see the available times</p>
+                <form hidden>
+                    <div class="slots"></div>
+                    <input type="email" name="email" placeholder="Your email" required />
+                    <textarea name="description" rows="4" placeholder="Share anything that will help prepare for our meeting."></textarea>
+                    <input type="text" name="participants" placeholder="Other participants (emails, optional)" />
+                    <button>Schedule Event</button>
+                </form>
+            </div>
+        </div>
 
-	    <iframe src="https://calendly.com/mickael-kerjean/15min?embed_domain=platform.filestash.app&amp;embed_type=Inline&amp;hide_gdpr_banner=1" width="100%" height="100%" frameborder="0" style="margin-top:-50px;"></iframe>
-	    <script>
-		 (function() {
-			 const $iframe = document.querySelector("iframe");
-			 $iframe.addEventListener("load", function(e) {
-				 setTimeout(() => document.body.classList.add("done"), 1000);
-			 });
-		 })();
-	    </script>
+        <script type="module">
+         import "/js/cally.js";
+
+         const $calendar = document.querySelector("calendar-date");
+         const $form = document.querySelector("form");
+         const slots = Map.groupBy(await fetch("/support/book/availability").then((r) => r.json()), (s) => new Date(s).toLocaleDateString("sv"));
+
+         $calendar.isDateDisallowed = (d) => !slots.has(d.toISOString().slice(0, 10));
+         $calendar.addEventListener("change", () => {
+             $form.querySelector(".slots").innerHTML = slots.get($calendar.value).map((s) => `
+                 <label><input type="radio" name="start" value="${s}" required />${new Date(s).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</label>
+             `).join("");
+             document.querySelector(".hint")?.remove();
+             $form.hidden = false;
+         });
+
+         $form.addEventListener("submit", async (e) => {
+             e.preventDefault();
+             const data = Object.fromEntries(new FormData($form));
+             data.participants = data.participants.split(/[\s,;]+/).filter(Boolean);
+             const res = await fetch("/support/book", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+             if (!res.ok) return alert(await res.text());
+             const $done = document.createElement("p");
+             $done.className = "card center";
+             $done.textContent = `Booked! An invite is on its way to ${data.email}`;
+             document.querySelector(".layout").replaceWith($done);
+         });
+        </script>
 
         <style>
-         html { height: 100% }
-         body {
-    	     padding-bottom: 0;
-    	     height: 100%;
-    	     display: flex;
-    	     flex-direction: column;
-         }
-	     iframe {
-		     width:100%;
-	  	     height:650px;
-	  	     flex-grow: 1;
-	     }
-	     .loader {
-		     margin: 100px auto 0 auto;
-		     border: 16px solid var(--bg-color);
-		     border-top: 16px solid var(--primary);
-		     border-radius: 50%;
-		     width: 80px;
-		     height: 80px;
-		     animation: spin 2s linear infinite;
-	     }
-	     .container {
-		     z-index: 3;
-	     }
-	     @keyframes spin {
-	         0% { transform: rotate(0deg); }
-	         100% { transform: rotate(360deg); }
-	     }
-	     iframe { display: none; transition: opacity 0.5s ease-in-out; }
-	     .done iframe { display: block; }
-	     .done .loader, .done p { display: none; }
+         .layout { display: flex; gap: 40px; margin-top: 30px; }
+         .card { margin: 0; }
+         .hint { color: var(--light); }
+         form { flex: 1; }
+         form input[type="text"], form input[type="email"], form textarea { box-shadow: none; font-size: 0.95rem; }
+         calendar-date { padding: 20px; flex: 0 1 360px; }
+         calendar-date::part(button) { border: none; background: none; }
+         calendar-date::part(container) { gap: 0; }
+         calendar-date::part(heading) { font-weight: normal; }
+         calendar-month { inline-size: auto; --color-accent: var(--emphasis); }
+         calendar-month::part(table) { width: 100%; margin-top: 10px; }
+         calendar-month::part(button) { border-radius: 50%; }
+         .slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 8px; margin-bottom: 20px; }
+         .slots label { padding: 10px; text-align: center; background: white; border: 1px solid #00000018; border-radius: 3px; }
+         .slots label:hover { background: #0000000d; }
+         .slots label:has(:checked) { background: var(--emphasis); color: white; }
+         .slots input { position: absolute; opacity: 0; }
         </style>
     </body>
 </html>

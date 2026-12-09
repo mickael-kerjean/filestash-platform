@@ -58,7 +58,8 @@ class SupportControllerTest {
 
 		// then
 		assertThat(document.select("h2").text()).contains("Book a timeslot");
-		assertThat(document.select("iframe")).isNotEmpty();
+		assertThat(document.select("calendar-date")).isNotEmpty();
+		assertThat(document.select("form input[name=\"email\"]")).isNotEmpty();
 	}
 
 	@Test
