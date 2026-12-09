@@ -12,6 +12,7 @@
                 </calendar-date>
                 <p class="hint">&lt;- Pick a date to see the available times</p>
                 <form hidden>
+                    <p class="timezone">Available times in <select></select>:</p>
                     <div class="slots"></div>
                     <input type="email" name="email" placeholder="Your email" required />
                     <textarea name="description" rows="4" placeholder="Share anything that will help prepare for our meeting."></textarea>
@@ -21,21 +22,39 @@
             </div>
         </div>
 
-        <script type="module">
+        <script type="module" th:inline="javascript">
          import "/js/cally.js";
 
          const $calendar = document.querySelector("calendar-date");
          const $form = document.querySelector("form");
-         const slots = Map.groupBy(await fetch("/support/book/availability").then((r) => r.json()), (s) => new Date(s).toLocaleDateString("sv"));
+         const $timezone = $form.querySelector(".timezone select");
+         const availability = /*[[${availability}]]*/ [];
+         const current = Intl.DateTimeFormat().resolvedOptions().timeZone;
+         const zones = Intl.supportedValuesOf("timeZone");
+         $timezone.innerHTML = (zones.includes(current) ? zones : [current, ...zones]).map((z) => `<option ${z === current ? "selected" : ""}>${z}</option>`).join("");
+         let slots;
 
-         $calendar.isDateDisallowed = (d) => !slots.has(d.toISOString().slice(0, 10));
-         $calendar.addEventListener("change", () => {
-             $form.querySelector(".slots").innerHTML = slots.get($calendar.value).map((s) => `
-                 <label><input type="radio" name="start" value="${s}" required />${new Date(s).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</label>
+         function renderCalendar() {
+             slots = Map.groupBy(availability, (s) => new Date(s).toLocaleDateString("sv", { timeZone: $timezone.value }));
+             $calendar.isDateDisallowed = (d) => !slots.has(d.toISOString().slice(0, 10));
+         }
+
+         function renderTimes() {
+             $form.querySelector(".slots").innerHTML = (slots.get($calendar.value) || []).map((s) => `
+                 <label><input type="radio" name="start" value="${s}" required />${new Date(s).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: $timezone.value })}</label>
              `).join("");
+         }
+
+         $calendar.addEventListener("change", () => {
+             renderTimes();
              document.querySelector(".hint")?.remove();
              $form.hidden = false;
          });
+         $timezone.addEventListener("change", () => {
+             renderCalendar();
+             renderTimes();
+         });
+         renderCalendar();
 
          $form.addEventListener("submit", async (e) => {
              e.preventDefault();
@@ -43,18 +62,28 @@
              data.participants = data.participants.split(/[\s,;]+/).filter(Boolean);
              const res = await fetch("/support/book", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
              if (!res.ok) return alert(await res.text());
+             const start = new Date(data.start);
+             const finish = new Date(start.getTime() + 3600000);
+             const timeZone = $timezone.value;
+             const time = (d) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone });
+             const ics = (d) => d.toISOString().replace(/[-:]|\.\d{3}/g, "");
              const $done = document.createElement("p");
-             $done.className = "card center";
-             $done.textContent = `Booked! An invite is on its way to ${data.email}`;
-             document.querySelector(".layout").replaceWith($done);
+             $done.innerHTML = `Booked for: <strong></strong><br />Invitation sent to: <strong></strong><br /><br /><a download="filestash-meeting.ics">-&gt; Add to calendar &lt;-</a>`;
+             $done.children[0].textContent = `${start.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", timeZone })} at ${time(start)}`;
+             $done.children[2].textContent = data.email;
+             $done.querySelector("a").href = "data:text/calendar;charset=utf-8," + encodeURIComponent(["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Filestash//Booking//EN", "BEGIN:VEVENT", `UID:${ics(start)}-${data.email}@filestash.app`, `DTSTAMP:${ics(new Date())}`, `DTSTART:${ics(start)}`, `DTEND:${ics(finish)}`, "SUMMARY:Filestash meeting", "END:VEVENT", "END:VCALENDAR"].join("\r\n"));
+             document.querySelector(".layout").replaceChildren($done);
          });
         </script>
 
         <style>
          .layout { display: flex; gap: 40px; margin-top: 30px; }
          .card { margin: 0; }
-         .hint { color: var(--light); }
+         .hint, .timezone { color: var(--light); }
+         .timezone { margin: 0 0 10px 0; font-size: 0.9rem; font-style: italic; }
+         .timezone select { all: unset; field-sizing: content; text-decoration: underline; cursor: pointer; }
          form { flex: 1; }
+         form button { cursor: pointer; }
          form input[type="text"], form input[type="email"], form textarea { box-shadow: none; font-size: 0.95rem; }
          calendar-date { padding: 20px; flex: 0 1 360px; }
          calendar-date::part(button) { border: none; background: none; }
@@ -63,8 +92,8 @@
          calendar-month { inline-size: auto; --color-accent: var(--emphasis); }
          calendar-month::part(table) { width: 100%; margin-top: 10px; }
          calendar-month::part(button) { border-radius: 50%; }
-         .slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 8px; margin-bottom: 20px; }
-         .slots label { padding: 10px; text-align: center; background: white; border: 1px solid #00000018; border-radius: 3px; }
+         .slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(75px, 1fr)); gap: 8px; margin-bottom: 20px; }
+         .slots label { padding: 10px 0; text-align: center; background: white; border: 1px solid #00000018; border-radius: 3px; }
          .slots label:hover { background: #0000000d; }
          .slots label:has(:checked) { background: var(--emphasis); color: white; }
          .slots input { position: absolute; opacity: 0; }

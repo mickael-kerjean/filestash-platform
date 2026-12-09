@@ -3,7 +3,7 @@ package app.filestash.platform.support;
 import app.filestash.platform.payment.PaymentServiceImpl;
 import app.filestash.platform.support.domain.Booking;
 import jakarta.servlet.http.HttpServletRequest;
-import java.util.List;
+import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,6 +21,8 @@ import org.springframework.web.bind.annotation.ResponseBody;
 @RequestMapping("/support/")
 public class SupportController {
 	
+	private static final Logger logger = LoggerFactory.getLogger(SupportController.class);
+
 	@Value("${filestash.form}")
 	private String formTarget;
 
@@ -39,14 +41,17 @@ public class SupportController {
 	}
 	
 	@GetMapping("/book")
-	public String createMeeting() {
-		return "support_meeting";
-	}
-
-	@GetMapping("/book/availability")
-	@ResponseBody
-	public List<String> availability() {
-		return meetingService.getAvailability();
+	public String createMeeting(Model model, HttpServletResponse response) {
+		try {
+			model.addAttribute("availability", meetingService.getAvailability());
+			return "support_meeting";
+		} catch (Exception e) {
+			logger.warn("booking::availability msg={}", String.valueOf(e.getMessage()).replaceAll("\\s+", " "));
+			response.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+			model.addAttribute("status", HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+			model.addAttribute("message", "Booking is unavailable at the moment, please try again later");
+			return "error";
+		}
 	}
 
 	@PostMapping("/book")
